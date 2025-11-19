@@ -6,10 +6,14 @@ import ru.practicum.model.*;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 public class FileBackedTaskManager extends InMemoryTaskManager {
-    private static final String CSV_HEADER = "id,type,name,status,description,epic\n";
+    private static final String CSV_HEADER = "id,type,name,status,description,startTime,duration,endTime,epic\n";
     private final File file;
+    static DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("HH:mm dd.MM.yyyy");
 
     public FileBackedTaskManager(File file) {
         this.file = file;
@@ -35,13 +39,20 @@ public class FileBackedTaskManager extends InMemoryTaskManager {
     }
 
     private String toString(Task task) {
+        String start = formatTime(task.getStartTime());
+        String end = formatTime(task.getEndTime());
+        String duration = task.getDuration() != null ? String.valueOf(task.getDuration().toMinutes()) : "";
+
         StringBuilder sb = new StringBuilder();
         sb.append(task.getId()).append(",");
 
         sb.append(task.getType());
         sb.append(",").append(task.getTitle());
         sb.append(",").append(task.getStatus());
-        sb.append(",").append(task.getDescription()).append(",");
+        sb.append(",").append(task.getDescription());
+        sb.append(",").append(start);
+        sb.append(",").append(duration);
+        sb.append(",").append(end).append(",");
 
         if (task.getType() == TaskType.SUBTASK) {
             sb.append(((Subtask) task).getEpicId());
@@ -50,17 +61,32 @@ public class FileBackedTaskManager extends InMemoryTaskManager {
         return sb.toString();
     }
 
+    private String formatTime(LocalDateTime time) {
+        return time == null ? "" : time.format(dateFormatter);
+    }
+
+    private static LocalDateTime parseTime(String value) {
+        return value == null || value.isBlank() ? null : LocalDateTime.parse(value, dateFormatter);
+    }
+
+    private static Duration parseDuration(String value) {
+        return value == null || value.isBlank() ? null : Duration.ofMinutes(Long.parseLong(value));
+    }
+
     private static Task fromString(String value) {
-        String[] fields = value.split(",");
+        String[] fields = value.split(",", -1);
+
         int id = Integer.parseInt(fields[0]);
         TaskType type = TaskType.valueOf(fields[1]);
         String title = fields[2];
         Status status = Status.valueOf(fields[3]);
         String description = fields[4];
+        LocalDateTime start = parseTime(fields[5]);
+        Duration duration = parseDuration(fields[6]);
 
         switch (type) {
             case TASK:
-                Task task = new Task(title, description);
+                Task task = new Task(title, description, duration, start);
                 task.setId(id);
                 task.setStatus(status);
                 return task;
@@ -70,8 +96,9 @@ public class FileBackedTaskManager extends InMemoryTaskManager {
                 epic.setStatus(status);
                 return epic;
             case SUBTASK:
-                int epicId = Integer.parseInt(fields[5]);
-                Subtask sub = new Subtask(title, description, epicId);
+                int epicId = Integer.parseInt(fields[8]);
+
+                Subtask sub = new Subtask(title, description, epicId, duration, start);
                 sub.setId(id);
                 sub.setStatus(status);
                 return sub;
@@ -112,6 +139,7 @@ public class FileBackedTaskManager extends InMemoryTaskManager {
         } catch (IOException e) {
             throw new ManagerLoadException("Ошибка при загрузке файла: " + file.getName(), e);
         }
+        manager.epics.values().forEach(manager::updateEpicState);
         return manager;
     }
 
