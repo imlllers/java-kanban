@@ -19,9 +19,6 @@ public class InMemoryTaskManager implements TaskManager {
 
     protected final TreeSet<Task> prioritizedTasks =
             new TreeSet<>((t1, t2) -> {
-                if (t1.getStartTime() == null && t2.getStartTime() == null) {
-                    return Integer.compare(t1.getId(), t2.getId());
-                }
                 if (t1.getStartTime() == null) return 1;
                 if (t2.getStartTime() == null) return -1;
 

@@ -7,8 +7,6 @@ import java.util.List;
 
 public class Epic extends Task {
     private final ArrayList<Integer> subtaskIds = new ArrayList<>();
-    protected Duration duration;
-    protected LocalDateTime startTime;
     protected LocalDateTime endTime;
 
     public Epic(String title, String description) {
