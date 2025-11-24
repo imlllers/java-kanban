@@ -46,4 +46,8 @@ public interface TaskManager {
     void deleteSubtask(int id);
 
     void deleteAllSubtasks();
+
+    boolean isTimeCross(Task t1, Task t2);
+
+    boolean isTaskTimeValid(Task newTask);
 }

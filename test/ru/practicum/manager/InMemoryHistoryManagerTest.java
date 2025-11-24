@@ -4,65 +4,112 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.practicum.model.Task;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class InMemoryHistoryManagerTest {
-    private TaskManager taskManager;
+    private static final LocalDateTime BASE_TIME = LocalDateTime.of(2025, 1, 1, 10, 0);
+
+    private InMemoryTaskManager taskManager;
     private HistoryManager historyManager;
 
     @BeforeEach
-    void setUp(){
-        taskManager = Managers.getDefault();
-        historyManager = Managers.getDefaultHistory();
+    void setUp() {
+        taskManager = new InMemoryTaskManager();
+        historyManager = new InMemoryHistoryManager();
     }
 
     @Test
-    void taskInHistoryShouldBeImmutable() {
-        Task task = new Task("task title", "task description");
+    void historyShouldBeEmptyWhenNoTasksViewed() {
+        assertTrue(historyManager.getHistory().isEmpty(),
+                "Пустая история должна возвращать пустой список");
+    }
+
+    @Test
+    void shouldNotDuplicateTasksInHistory() {
+        Task task = createTask("task");
         taskManager.createTask(task);
+
         historyManager.add(task);
-        task.setTitle("task title 2");
-        task.setDescription("task description 2");
-        taskManager.updateTask(task);
         historyManager.add(task);
-        assertEquals(1, historyManager.getHistory().size(),
-                "История должна сохранять последнюю версию задачи");
-        assertEquals("task description 2", historyManager.getHistory().get(0).getDescription(),
-                "История должна сохранять обновленную версию задачи");
+
+        List<Task> history = historyManager.getHistory();
+        assertEquals(1, history.size());
+        assertEquals(task.getId(), history.getFirst().getId());
     }
 
     @Test
-    void shouldSaveTasksInHistoryIsCorrectOrder() {
-        Task task1 = new Task("task title 1", "task description 1");
-        Task task2 = new Task("task title 2", "task description 2");
-        taskManager.createTask(task1);
-        taskManager.createTask(task2);
-        historyManager.add(task1);
-        historyManager.add(task2);
+    void shouldRemoveTaskFromBeginning() {
+        Task first = storeTask("first", 0);
+        Task second = storeTask("second", 60);
+        Task third = storeTask("third", 120);
+
+        historyManager.add(first);
+        historyManager.add(second);
+        historyManager.add(third);
+
+        historyManager.remove(first.getId());
+
         List<Task> history = historyManager.getHistory();
-        assertEquals(2, history.size(), "Размер истории должен быть 2");
-        assertEquals("task title 1", history.get(0).getTitle(), "Первый элемент должен быть task title 1");
-        assertEquals("task title 2", history.get(1).getTitle(), "Второй элемент должен быть task title 2");
+        assertEquals(List.of(second, third), history);
     }
 
     @Test
-    void shouldRemoveTasksFromHistory() {
-        Task task1 = new Task("task title 1", "task description 1");
-        Task task2 = new Task("task title 2", "task description 2");
-        taskManager.createTask(task1);
-        taskManager.createTask(task2);
-        historyManager.add(task1);
-        historyManager.add(task2);
+    void shouldRemoveTaskFromMiddle() {
+        Task first = storeTask("first", 0);
+        Task second = storeTask("second", 60);
+        Task third = storeTask("third", 120);
+
+        historyManager.add(first);
+        historyManager.add(second);
+        historyManager.add(third);
+
+        historyManager.remove(second.getId());
+
         List<Task> history = historyManager.getHistory();
-        assertEquals(2, history.size(), "Размер истории должен быть 2");
-        historyManager.remove(task1.getId());
-        history = historyManager.getHistory();
-        assertEquals(1, history.size(), "Размер истории должен быть 1");
-        assertEquals("task title 2", history.get(0).getTitle(), "Первая запись должна быть task title 2");
-        historyManager.remove(task2.getId());
-        history = historyManager.getHistory();
-        assertEquals(0, history.size(), "Размер истории должен быть 0");
+        assertEquals(List.of(first, third), history);
+    }
+
+    @Test
+    void shouldRemoveTaskFromEnd() {
+        Task first = storeTask("first", 0);
+        Task second = storeTask("second", 60);
+        Task third = storeTask("third", 120);
+
+        historyManager.add(first);
+        historyManager.add(second);
+        historyManager.add(third);
+
+        historyManager.remove(third.getId());
+
+        List<Task> history = historyManager.getHistory();
+        assertEquals(List.of(first, second), history);
+    }
+
+    @Test
+    void shouldKeepOrderWhenAddingDistinctTasks() {
+        Task first = storeTask("first", 0);
+        Task second = storeTask("second", 60);
+
+        historyManager.add(first);
+        historyManager.add(second);
+
+        List<Task> history = historyManager.getHistory();
+        assertEquals(List.of(first, second), history);
+    }
+
+    private Task storeTask(String title, long minutesShift) {
+        Task task = createTask(title);
+        task.setStartTime(BASE_TIME.plusMinutes(minutesShift));
+        taskManager.createTask(task);
+        return task;
+    }
+
+    private Task createTask(String title) {
+        return new Task(title, title + " description",
+                Duration.ofMinutes(30), BASE_TIME);
     }
 }
