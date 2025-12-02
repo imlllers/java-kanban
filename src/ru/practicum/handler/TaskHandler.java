@@ -1,49 +1,40 @@
 package ru.practicum.handler;
 
-import com.google.gson.GsonBuilder;
 import com.sun.net.httpserver.HttpExchange;
-import ru.practicum.adapter.DurationAdapter;
-import ru.practicum.adapter.LocalDateTimeAdapter;
 import ru.practicum.exception.NotFoundException;
+import ru.practicum.exception.TimeConflictException;
 import ru.practicum.manager.TaskManager;
+import ru.practicum.model.Endpoint;
 import ru.practicum.model.Task;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.Optional;
 
-import com.google.gson.Gson;
-
 public class TaskHandler extends BaseHttpHandler {
-    private final TaskManager taskManager;
-    private final Gson gson = new GsonBuilder()
-            .setPrettyPrinting()
-            .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeAdapter())
-            .registerTypeAdapter(Duration.class, new DurationAdapter())
-            .create();
-
     public TaskHandler(TaskManager taskManager) {
-        this.taskManager = taskManager;
+        super(taskManager);
     }
 
     @Override
     public void handle(HttpExchange httpExchange) throws IOException {
         try {
-            String endpoint = getEndpoint(httpExchange.getRequestURI().getPath(), httpExchange.getRequestMethod());
+            Endpoint endpoint = getEndpoint(
+                    httpExchange.getRequestURI().getPath(),
+                    httpExchange.getRequestMethod()
+            );
             switch (endpoint) {
-                case "get_tasks":
+                case GET_TASKS:
                     handleGetTasks(httpExchange);
                     break;
-                case "get_tasks_id":
+                case GET_TASK_BY_ID:
                     handleGetTaskById(httpExchange);
                     break;
-                case "post_tasks":
+                case POST_TASK:
                     handlePostTask(httpExchange);
                     break;
-                case "delete_tasks_id":
+                case DELETE_TASK_BY_ID:
                     handleDeleteTask(httpExchange);
                     break;
                 default:
@@ -52,9 +43,9 @@ public class TaskHandler extends BaseHttpHandler {
         } catch (NotFoundException e) {
             sendNotFound(httpExchange, e.getMessage());
         } catch (IllegalArgumentException e) {
-            sendText(httpExchange, e.getMessage());
+            sendRequestError(httpExchange, e.getMessage());
         } catch (Exception e) {
-            sendText(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
+            sendRequestError(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
         }
     }
 
@@ -66,7 +57,7 @@ public class TaskHandler extends BaseHttpHandler {
     private void handleGetTaskById(HttpExchange httpExchange) throws IOException {
         Optional<Integer> taskIdOpt = getTaskId(httpExchange);
         if (taskIdOpt.isEmpty()) {
-            sendText(httpExchange, "Неверный идентификатор задачи");
+            sendRequestError(httpExchange, "Неверный идентификатор задачи");
             return;
         }
         Task task = taskManager.getTask(taskIdOpt.get());
@@ -75,60 +66,58 @@ public class TaskHandler extends BaseHttpHandler {
     }
 
     private void handlePostTask(HttpExchange exchange) throws IOException {
-        Optional<Integer> taskIdOpt = getTaskId(exchange);
-        Task taskFromJson = readTaskFromJson(exchange);
-        if (taskIdOpt.isEmpty()) {
-            int id = taskManager.createTask(taskFromJson);
-            if (id == -1) {
-                sendHasInteractions(exchange,
-                        "Время задачи пересекается с существующей");
+        try {
+            Optional<Integer> taskIdOpt = getTaskId(exchange);
+            Task taskFromJson = readTaskFromJson(exchange);
+            if (taskIdOpt.isEmpty()) {
+                taskManager.createTask(taskFromJson);
+                sendText(exchange, gson.toJson(taskFromJson));
                 return;
             }
-            String response = gson.toJson(taskFromJson);
-            sendText(exchange, response);
-            return;
+            int taskId = taskIdOpt.get();
+            taskManager.getTask(taskId);
+            taskFromJson.setId(taskId);
+            taskManager.updateTask(taskFromJson);
+
+            sendText(exchange, gson.toJson(taskFromJson));
+        } catch (TimeConflictException e) {
+            sendHasInteractions(exchange, e.getMessage());
         }
-        int taskId = taskIdOpt.get();
-        taskManager.getTask(taskId);
-        taskFromJson.setId(taskId);
-        if (!taskManager.isTaskTimeValid(taskFromJson)) {
-            sendHasInteractions(exchange,
-                    "Время задачи пересекается с существующей");
-            return;
-        }
-        taskManager.updateTask(taskFromJson);
-        String response = gson.toJson(taskFromJson);
-        sendText(exchange, response);
     }
 
     private void handleDeleteTask(HttpExchange httpExchange) throws IOException {
         Optional<Integer> taskIdOpt = getTaskId(httpExchange);
         if (taskIdOpt.isEmpty()) {
-            sendText(httpExchange, "Неверный идентификатор задачи");
+            sendRequestError(httpExchange, "Неверный идентификатор задачи");
             return;
         }
         taskManager.deleteTask(taskIdOpt.get());
         sendText(httpExchange, "Задача удалена");
     }
 
-    private String getEndpoint(String requestPath, String requestMethod) {
+    private Endpoint getEndpoint(String requestPath, String requestMethod) {
         String[] pathParts = requestPath.split("/");
-        if ("GET".equals(requestMethod) && pathParts.length == 2) {
-            return "get_tasks";
+        switch (requestMethod) {
+            case "GET":
+                if (pathParts.length == 2) {
+                    return Endpoint.GET_TASKS;
+                }
+                if (pathParts.length == 3) {
+                    return Endpoint.GET_TASK_BY_ID;
+                }
+                break;
+            case "POST":
+                if (pathParts.length == 2 || pathParts.length == 3) {
+                    return Endpoint.POST_TASK;
+                }
+                break;
+            case "DELETE":
+                if (pathParts.length == 3) {
+                    return Endpoint.DELETE_TASK_BY_ID;
+                }
+                break;
         }
-        if ("GET".equals(requestMethod) && pathParts.length == 3) {
-            return "get_tasks_id";
-        }
-        if ("POST".equals(requestMethod) && pathParts.length == 2) {
-            return "post_tasks";
-        }
-        if ("POST".equals(requestMethod) && pathParts.length == 3) {
-            return "post_tasks";
-        }
-        if ("DELETE".equals(requestMethod) && pathParts.length == 3) {
-            return "delete_tasks_id";
-        }
-        return "unknown";
+        return Endpoint.UNKNOWN;
     }
 
     private Optional<Integer> getTaskId(HttpExchange httpExchange) {

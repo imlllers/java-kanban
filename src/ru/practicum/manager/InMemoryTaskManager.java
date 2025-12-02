@@ -1,6 +1,7 @@
 package ru.practicum.manager;
 
 import ru.practicum.exception.NotFoundException;
+import ru.practicum.exception.TimeConflictException;
 import ru.practicum.model.Epic;
 import ru.practicum.model.Status;
 import ru.practicum.model.Subtask;
@@ -33,6 +34,7 @@ public class InMemoryTaskManager implements TaskManager {
         return ++counter;
     }
 
+    @Override
     public TreeSet<Task> getPrioritizedTasks() {
         return prioritizedTasks;
     }
@@ -44,22 +46,26 @@ public class InMemoryTaskManager implements TaskManager {
 
     @Override
     public int createTask(Task task) {
-        if (!isTaskTimeValid(task)) return -1;
-
+        if (!isTaskTimeValid(task)) {
+            throw new TimeConflictException("Время задачи пересекается с существующей");
+        }
         int id = createId();
         task.setId(id);
         tasks.put(id, task);
-        if (task.getStartTime() != null) prioritizedTasks.add(task);
+        if (task.getStartTime() != null) {
+            prioritizedTasks.add(task);
+        }
         return id;
     }
 
     @Override
     public void updateTask(Task task) {
-        if (!tasks.containsKey(task.getId()) || !isTaskTimeValid(task)) return;
-
+        if (!tasks.containsKey(task.getId()))
+            throw new NotFoundException("Задача " + task.getId() + " не найдена");
+        if (!isTaskTimeValid(task))
+            throw new TimeConflictException("Время задачи пересекается с существующей");
         Task old = tasks.get(task.getId());
         prioritizedTasks.remove(old);
-
         tasks.put(task.getId(), task);
         if (task.getStartTime() != null) prioritizedTasks.add(task);
     }
@@ -192,16 +198,22 @@ public class InMemoryTaskManager implements TaskManager {
 
     @Override
     public int createSubtask(Subtask subtask) {
-        if (!epics.containsKey(subtask.getEpicId()) || !isTaskTimeValid(subtask)) return -1;
-
+        if (!epics.containsKey(subtask.getEpicId())) {
+            throw new NotFoundException("Эпик " + subtask.getEpicId() + " не найден");
+        }
+        if (!isTaskTimeValid(subtask)) {
+            throw new TimeConflictException("Время подзадачи пересекается с существующей");
+        }
         int id = createId();
         subtask.setId(id);
         subtasks.put(id, subtask);
-        if (subtask.getStartTime() != null) prioritizedTasks.add(subtask);
-
+        if (subtask.getStartTime() != null) {
+            prioritizedTasks.add(subtask);
+        }
         Epic epic = epics.get(subtask.getEpicId());
         epic.addSubtask(id);
         updateEpicState(epic);
+
         return id;
     }
 
@@ -209,6 +221,8 @@ public class InMemoryTaskManager implements TaskManager {
     public void updateSubtask(Subtask subtask) {
         if (!subtasks.containsKey(subtask.getId()))
             throw new NotFoundException("Подзадача " + subtask.getId() + " не найдена");
+        if (!isTaskTimeValid(subtask))
+            throw new TimeConflictException("Время подзадачи пересекается с существующей");
 
         Subtask old = subtasks.get(subtask.getId());
         prioritizedTasks.remove(old);

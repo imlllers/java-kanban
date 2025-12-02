@@ -1,61 +1,62 @@
 package ru.practicum.handler;
 
-import com.google.gson.GsonBuilder;
 import com.sun.net.httpserver.HttpExchange;
-import ru.practicum.adapter.DurationAdapter;
-import ru.practicum.adapter.LocalDateTimeAdapter;
 import ru.practicum.exception.NotFoundException;
 import ru.practicum.manager.InMemoryTaskManager;
 import ru.practicum.manager.TaskManager;
 
 import java.io.IOException;
-import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 
-import com.google.gson.Gson;
+import ru.practicum.model.Endpoint;
 import ru.practicum.model.Task;
 
 public class PrioritizedHandler extends BaseHttpHandler {
-    private final TaskManager taskManager;
-    private final Gson gson = new GsonBuilder()
-            .setPrettyPrinting()
-            .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeAdapter())
-            .registerTypeAdapter(Duration.class, new DurationAdapter())
-            .create();
 
     public PrioritizedHandler(TaskManager taskManager) {
-        this.taskManager = taskManager;
+        super(taskManager);
     }
 
     @Override
     public void handle(HttpExchange httpExchange) throws IOException {
         try {
-            String method = httpExchange.getRequestMethod();
-            String path = httpExchange.getRequestURI().getPath();
-            if ("GET".equals(method) && "/prioritized".equals(path)) {
-                handleGetPrioritized(httpExchange);
-            } else {
-                sendNotFound(httpExchange, "Такого эндпоинта не существует");
+            Endpoint endpoint = getEndpoint(
+                    httpExchange.getRequestURI().getPath(),
+                    httpExchange.getRequestMethod()
+            );
+            switch (endpoint) {
+                case GET_PRIORITIZED:
+                    handleGetPrioritized(httpExchange);
+                    break;
+                default:
+                    sendNotFound(httpExchange, "Такого эндпоинта не существует");
             }
+
         } catch (NotFoundException e) {
             sendNotFound(httpExchange, e.getMessage());
         } catch (IllegalArgumentException e) {
-            sendText(httpExchange, e.getMessage());
+            sendRequestError(httpExchange, e.getMessage());
         } catch (Exception e) {
-            sendText(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
+            sendRequestError(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
         }
     }
 
-    private void handleGetPrioritized(HttpExchange httpExchange) throws IOException {
-        if (taskManager instanceof InMemoryTaskManager) {
-            InMemoryTaskManager inMemoryTaskManager = (InMemoryTaskManager) taskManager;
-            List<Task> prioritizedTasks = new ArrayList<>(inMemoryTaskManager.getPrioritizedTasks());
-            String response = gson.toJson(prioritizedTasks);
-            sendText(httpExchange, response);
-        } else {
-            sendText(httpExchange, "Метод getPrioritizedTasks не поддерживается");
+    private Endpoint getEndpoint(String path, String method) {
+        String[] pathParts = path.split("/");
+        switch (method) {
+            case "GET":
+                if (pathParts.length == 2 && "prioritized".equals(pathParts[1])) {
+                    return Endpoint.GET_PRIORITIZED;
+                }
+                break;
         }
+        return Endpoint.UNKNOWN;
+    }
+
+    private void handleGetPrioritized(HttpExchange httpExchange) throws IOException {
+        TreeSet<Task> prioritizedTasks = taskManager.getPrioritizedTasks();
+        sendText(httpExchange, gson.toJson(prioritizedTasks));
     }
 }

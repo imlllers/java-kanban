@@ -1,160 +1,161 @@
 package ru.practicum.handler;
 
-import com.google.gson.GsonBuilder;
 import com.sun.net.httpserver.HttpExchange;
-import ru.practicum.adapter.DurationAdapter;
-import ru.practicum.adapter.LocalDateTimeAdapter;
 import ru.practicum.exception.NotFoundException;
 import ru.practicum.manager.TaskManager;
+import ru.practicum.model.Endpoint;
 import ru.practicum.model.Epic;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.Optional;
 
-import com.google.gson.Gson;
-
 public class EpicHandler extends BaseHttpHandler {
-    private final TaskManager taskManager;
-    private final Gson gson = new GsonBuilder()
-            .setPrettyPrinting()
-            .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeAdapter())
-            .registerTypeAdapter(Duration.class, new DurationAdapter())
-            .create();
 
     public EpicHandler(TaskManager taskManager) {
-        this.taskManager = taskManager;
+        super(taskManager);
     }
 
     @Override
     public void handle(HttpExchange httpExchange) throws IOException {
         try {
-            String endpoint = getEndpoint(httpExchange.getRequestURI().getPath(), httpExchange.getRequestMethod());
+            Endpoint endpoint = getEndpoint(
+                    httpExchange.getRequestURI().getPath(),
+                    httpExchange.getRequestMethod()
+            );
             switch (endpoint) {
-                case "get_epics":
+                case GET_EPICS:
                     handleGetEpics(httpExchange);
                     break;
-                case "get_epics_id":
+
+                case GET_EPIC_BY_ID:
                     handleGetEpicById(httpExchange);
                     break;
-                case "get_epics_id_subtasks":
+
+                case GET_EPIC_SUBTASKS:
                     handleGetEpicSubtasks(httpExchange);
                     break;
-                case "post_epics":
+
+                case POST_EPIC:
                     handlePostEpic(httpExchange);
                     break;
-                case "delete_epics_id":
+
+                case DELETE_EPIC_BY_ID:
                     handleDeleteEpic(httpExchange);
                     break;
+
                 default:
                     sendNotFound(httpExchange, "Такого эндпоинта не существует");
             }
         } catch (NotFoundException e) {
             sendNotFound(httpExchange, e.getMessage());
         } catch (IllegalArgumentException e) {
-            sendText(httpExchange, e.getMessage());
+            sendRequestError(httpExchange, e.getMessage());
         } catch (Exception e) {
-            sendText(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
+            sendRequestError(httpExchange, "Внутренняя ошибка сервера: " + e.getMessage());
         }
     }
 
+    private Endpoint getEndpoint(String path, String method) {
+        String[] parts = path.split("/");
+        switch (method) {
+            case "GET":
+                if (parts.length == 2) {
+                    return Endpoint.GET_EPICS;
+                }
+                if (parts.length == 3) {
+                    return Endpoint.GET_EPIC_BY_ID;
+                }
+                if (parts.length == 4 && "subtasks".equals(parts[3])) {
+                    return Endpoint.GET_EPIC_SUBTASKS;
+                }
+                break;
+            case "POST":
+                if (parts.length == 2 || parts.length == 3) {
+                    return Endpoint.POST_EPIC;
+                }
+                break;
+            case "DELETE":
+                if (parts.length == 3) {
+                    return Endpoint.DELETE_EPIC_BY_ID;
+                }
+                break;
+        }
+        return Endpoint.UNKNOWN;
+    }
+
     private void handleGetEpics(HttpExchange httpExchange) throws IOException {
-        String response = gson.toJson(taskManager.getAllEpics());
-        sendText(httpExchange, response);
+        sendText(httpExchange, gson.toJson(taskManager.getAllEpics()));
     }
 
     private void handleGetEpicById(HttpExchange httpExchange) throws IOException {
         Optional<Integer> epicIdOpt = getEpicId(httpExchange);
         if (epicIdOpt.isEmpty()) {
-            sendText(httpExchange, "Неверный идентификатор эпика");
+            sendRequestError(httpExchange, "Неверный идентификатор эпика");
             return;
         }
         Epic epic = taskManager.getEpic(epicIdOpt.get());
-        String response = gson.toJson(epic);
-        sendText(httpExchange, response);
+        sendText(httpExchange, gson.toJson(epic));
     }
 
     private void handleGetEpicSubtasks(HttpExchange httpExchange) throws IOException {
         Optional<Integer> epicIdOpt = getEpicId(httpExchange);
         if (epicIdOpt.isEmpty()) {
-            sendText(httpExchange, "Неверный идентификатор эпика");
+            sendRequestError(httpExchange, "Неверный идентификатор эпика");
             return;
         }
         taskManager.getEpic(epicIdOpt.get());
-        String response = gson.toJson(taskManager.getAllEpicSubtasks(epicIdOpt.get()));
-        sendText(httpExchange, response);
+        sendText(httpExchange, gson.toJson(taskManager.getAllEpicSubtasks(epicIdOpt.get())));
     }
 
     private void handlePostEpic(HttpExchange exchange) throws IOException {
         Optional<Integer> epicIdOpt = getEpicId(exchange);
         Epic epicFromJson = readEpicFromJson(exchange);
+
         if (epicIdOpt.isEmpty()) {
             taskManager.createEpic(epicFromJson);
-            String response = gson.toJson(epicFromJson);
-            sendText(exchange, response);
+            sendText(exchange, gson.toJson(epicFromJson));
             return;
         }
+
         int epicId = epicIdOpt.get();
         taskManager.getEpic(epicId);
+
         epicFromJson.setId(epicId);
         taskManager.updateEpic(epicFromJson);
-        String response = gson.toJson(epicFromJson);
-        sendText(exchange, response);
+
+        sendText(exchange, gson.toJson(epicFromJson));
     }
 
     private void handleDeleteEpic(HttpExchange httpExchange) throws IOException {
         Optional<Integer> epicIdOpt = getEpicId(httpExchange);
+
         if (epicIdOpt.isEmpty()) {
-            sendText(httpExchange, "Неверный идентификатор эпика");
+            sendRequestError(httpExchange, "Неверный идентификатор эпика");
             return;
         }
+
         taskManager.deleteEpic(epicIdOpt.get());
         sendText(httpExchange, "Эпик удален");
     }
 
-    private String getEndpoint(String requestPath, String requestMethod) {
-        String[] pathParts = requestPath.split("/");
-        if ("GET".equals(requestMethod) && pathParts.length == 2) {
-            return "get_epics";
-        }
-        if ("GET".equals(requestMethod) && pathParts.length == 3) {
-            return "get_epics_id";
-        }
-        if ("GET".equals(requestMethod) && pathParts.length == 4 && "subtasks".equals(pathParts[3])) {
-            return "get_epics_id_subtasks";
-        }
-        if ("POST".equals(requestMethod) && pathParts.length == 2) {
-            return "post_epics";
-        }
-        if ("POST".equals(requestMethod) && pathParts.length == 3) {
-            return "post_epics";
-        }
-        if ("DELETE".equals(requestMethod) && pathParts.length == 3) {
-            return "delete_epics_id";
-        }
-        return "unknown";
-    }
-
     private Optional<Integer> getEpicId(HttpExchange httpExchange) {
-        String[] pathParts = httpExchange.getRequestURI().getPath().split("/");
-        if (pathParts.length >= 3) {
+        String[] parts = httpExchange.getRequestURI().getPath().split("/");
+        if (parts.length >= 3) {
             try {
-                int epicId = Integer.parseInt(pathParts[2]);
-                return Optional.of(epicId);
-            } catch (NumberFormatException e) {
-                return Optional.empty();
+                return Optional.of(Integer.parseInt(parts[2]));
+            } catch (NumberFormatException ignored) {
             }
         }
-
         return Optional.empty();
     }
 
     private Epic readEpicFromJson(HttpExchange httpExchange) throws IOException {
-        Epic epic = gson.fromJson(new InputStreamReader(httpExchange.getRequestBody(), StandardCharsets.UTF_8),
-                Epic.class);
+        Epic epic = gson.fromJson(
+                new InputStreamReader(httpExchange.getRequestBody(), StandardCharsets.UTF_8),
+                Epic.class
+        );
         if (epic == null) {
             throw new IllegalArgumentException("Не удалось прочитать данные эпика из JSON");
         }

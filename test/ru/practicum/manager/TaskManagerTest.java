@@ -3,6 +3,7 @@ package ru.practicum.manager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.practicum.exception.NotFoundException;
+import ru.practicum.exception.TimeConflictException;
 import ru.practicum.model.Epic;
 import ru.practicum.model.Status;
 import ru.practicum.model.Subtask;
@@ -223,11 +224,14 @@ abstract class TaskManagerTest<T extends TaskManager> {
     void shouldPreventOverlappingTasks() {
         Task first = newTask("early task", 0);
         Task overlapping = newTask("overlap", 10);
+
         manager.createTask(first);
 
-        int result = manager.createTask(overlapping);
-
-        assertEquals(-1, result, "Менеджер не должен создавать пересекающиеся задачи");
+        assertThrows(
+                TimeConflictException.class,
+                () -> manager.createTask(overlapping),
+                "Менеджер должен бросать исключение при пересечении задач"
+        );
     }
 
     @Test
