@@ -2,16 +2,12 @@ package ru.practicum.handler;
 
 import com.sun.net.httpserver.HttpExchange;
 import ru.practicum.exception.NotFoundException;
-import ru.practicum.manager.InMemoryTaskManager;
 import ru.practicum.manager.TaskManager;
-
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.TreeSet;
-
 import ru.practicum.model.Endpoint;
 import ru.practicum.model.Task;
+
+import java.io.IOException;
+import java.util.TreeSet;
 
 public class PrioritizedHandler extends BaseHttpHandler {
 
